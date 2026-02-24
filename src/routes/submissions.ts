@@ -77,6 +77,7 @@ const postBodySchema = z
 submissionsRouter.post(
   "/",
   asyncHandler(async (req, res) => {
+    console.log("[POST /submissions] hit — Idempotency-Key:", req.header("Idempotency-Key") ?? "(missing)");
     const idempotencyKey = req.header("Idempotency-Key")?.trim();
     if (!idempotencyKey) {
       throw new AppError(
@@ -114,6 +115,7 @@ const getParamsSchema = z.object({
 submissionsRouter.get(
   "/:id",
   asyncHandler(async (req, res) => {
+    console.log("[GET /submissions/:id] hit — id:", req.params.id);
     const parsed = getParamsSchema.safeParse(req.params);
     if (!parsed.success) {
       throw new AppError(400, "INVALID_SUBMISSION_ID", "Invalid submission id", parsed.error.issues);

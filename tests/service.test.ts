@@ -1,6 +1,6 @@
 process.env.NODE_ENV = "test";
 process.env.DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/smart_docs";
+  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/smart_docs";
 process.env.BACKOFF_BASE_MS = process.env.BACKOFF_BASE_MS ?? "1";
 process.env.BACKOFF_MAX_MS = process.env.BACKOFF_MAX_MS ?? "5";
 process.env.URL_FETCH_TIMEOUT_MS = process.env.URL_FETCH_TIMEOUT_MS ?? "1500";
@@ -146,12 +146,25 @@ describe("worker JSON validation + repair flow", () => {
 });
 
 describe("strict date validator", () => {
-  test("boundary and format checks", () => {
-    expect(isStrictIsoDate("2026-01-01")).toBe(true);
-    expect(isStrictIsoDate("2026-12-31")).toBe(true);
-    expect(isStrictIsoDate("2024-02-29")).toBe(true);
-    expect(isStrictIsoDate("2023-02-29")).toBe(false);
-    expect(isStrictIsoDate("2026-01-01T00:00:00Z")).toBe(false);
+  test("valid dates: start/end of year, leap year, 30-day month", () => {
+    expect(isStrictIsoDate("2026-01-01")).toBe(true);   // start of year
+    expect(isStrictIsoDate("2026-12-31")).toBe(true);   // end of year
+    expect(isStrictIsoDate("2024-02-29")).toBe(true);   // leap year Feb 29
+    expect(isStrictIsoDate("2026-04-30")).toBe(true);   // April has 30 days
+    expect(isStrictIsoDate("2026-02-28")).toBe(true);   // Feb 28 on non-leap year
+  });
+
+  test("invalid dates: non-leap Feb 29, 31st on 30-day month, out-of-range month", () => {
+    expect(isStrictIsoDate("2023-02-29")).toBe(false);  // 2023 not a leap year
+    expect(isStrictIsoDate("2026-04-31")).toBe(false);  // April has only 30 days
+    expect(isStrictIsoDate("2026-00-01")).toBe(false);  // month 0 does not exist
+    expect(isStrictIsoDate("2026-13-01")).toBe(false);  // month 13 does not exist
+  });
+
+  test("invalid formats: timestamp, partial date, wrong separator", () => {
+    expect(isStrictIsoDate("2026-01-01T00:00:00Z")).toBe(false); // timestamp rejected
+    expect(isStrictIsoDate("2026-01")).toBe(false);              // partial date
+    expect(isStrictIsoDate("01/01/2026")).toBe(false);           // wrong format
   });
 });
 

@@ -17,6 +17,7 @@ export class FetchService {
     let lastError = "unknown fetch error";
 
     for (let attempt = 1; attempt <= config.urlFetchMaxAttempts; attempt += 1) {
+      console.log(`[fetch-service] attempt=${attempt} url=${url}`);
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), config.urlFetchTimeoutMs);
 
@@ -29,6 +30,7 @@ export class FetchService {
         if (!response.ok) {
           if (isRetriableStatus(response.status) && attempt < config.urlFetchMaxAttempts) {
             lastError = `HTTP ${response.status}`;
+            console.warn(`[fetch-service] retriable error status=${response.status} attempt=${attempt} url=${url}`);
             const backoffMs = computeBackoffMs(
               attempt,
               config.backoffBaseMs,
@@ -41,9 +43,11 @@ export class FetchService {
         }
 
         const text = await response.text();
+        console.log(`[fetch-service] success attempt=${attempt} url=${url} bytes=${text.length}`);
         return text;
       } catch (error: unknown) {
         lastError = toErrorMessage(error);
+        console.warn(`[fetch-service] error attempt=${attempt} url=${url} error=${lastError}`);
         if (attempt >= config.urlFetchMaxAttempts) {
           throw new Error(
             `Failed to fetch content URL after ${config.urlFetchMaxAttempts} attempts: ${lastError}`

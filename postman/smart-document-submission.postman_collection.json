@@ -1,0 +1,494 @@
+{
+  "info": {
+    "_postman_id": "2e3b27d6-f0d1-4cc1-9b5d-2c8d4e4d7714",
+    "name": "Smart Document Submission Service",
+    "description": "Postman collection for all REST APIs in this service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001"
+    },
+    {
+      "key": "idempotencyKeyContent",
+      "value": "req-content-001",
+      "description": "Idempotency key for the content-based submission. Change between runs to create fresh submissions."
+    },
+    {
+      "key": "idempotencyKeyUrl",
+      "value": "req-url-001",
+      "description": "Separate idempotency key for the URL-based submission, so it does not collide with the content submission."
+    },
+    {
+      "key": "submissionId",
+      "value": "",
+      "description": "Auto-populated by POST /submissions test script. Used by GET /submissions/:id and idempotency demo."
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"ok is true\", function () {",
+                  "  pm.expect(pm.response.json().ok).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Health check endpoint. Returns { ok: true } and verifies DB connectivity via SELECT 1."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Submissions",
+      "item": [
+        {
+          "name": "POST /submissions (content)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Response has submission_id and status queued\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property(\"submission_id\");",
+                  "  pm.expect(body).to.have.property(\"status\");",
+                  "  pm.expect(body.status).to.equal(\"queued\");",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "if (body && body.submission_id) {",
+                  "  pm.collectionVariables.set(\"submissionId\", body.submission_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKeyContent}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"document_type_hint\": \"report\",\n  \"callback_url\": \"{{baseUrl}}/webhooks/ack\",\n  \"content\": \"Claimant Jane Doe reports loss on 2026-01-01, policy P-77821. Signature is missing from page 2.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Create a submission using inline document content. The submission_id is saved to the collection variable 'submissionId' for subsequent requests.\n\nContent must be between 20 and 50 000 characters. Idempotency-Key must be unique per logical submission."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /submissions (url)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Response has submission_id and status queued\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property(\"submission_id\");",
+                  "  pm.expect(body.status).to.equal(\"queued\");",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "if (body && body.submission_id) {",
+                  "  pm.collectionVariables.set(\"submissionId\", body.submission_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKeyUrl}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"document_type_hint\": \"report\",\n  \"callback_url\": \"{{baseUrl}}/webhooks/ack\",\n  \"url\": \"https://example.com/document.txt\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Create a submission by providing a URL to a publicly accessible text document. The worker will fetch the URL content, compute a SHA-256 fingerprint, and call the LLM.\n\nUses a different Idempotency-Key (idempotencyKeyUrl) from the content submission to avoid collision."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /submissions/:id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response has required fields\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.property(\"submission_id\");",
+                  "  pm.expect(body).to.have.property(\"status\");",
+                  "  pm.expect(body).to.have.property(\"processing_attempts\");",
+                  "  pm.expect([\"queued\", \"processing\", \"completed\", \"failed\"]).to.include(body.status);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/{{submissionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions", "{{submissionId}}"]
+            },
+            "description": "Fetch submission status and result by ID.\n\nWhen status is 'completed', the response includes:\n- extracted_json: full LLM-extracted fields (policy_number, claimant_name, date_of_loss, document_type, issues, confidence)\n- fingerprint: SHA-256 of document content\n- webhook_delivery: latest delivery status and attempt count\n\nRun POST /submissions (content) first to populate the submissionId variable."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /submissions — idempotency demo (same key)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", function () {",
+                  "  pm.response.to.have.status(202);",
+                  "});",
+                  "pm.test(\"Returns the same submission_id (no duplicate created)\", function () {",
+                  "  const body = pm.response.json();",
+                  "  const storedId = pm.collectionVariables.get(\"submissionId\");",
+                  "  pm.expect(body.submission_id).to.equal(storedId);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKeyContent}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"document_type_hint\": \"report\",\n  \"callback_url\": \"{{baseUrl}}/webhooks/ack\",\n  \"content\": \"Claimant Jane Doe reports loss on 2026-01-01, policy P-77821. Signature is missing from page 2.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Re-submits with the same Idempotency-Key as POST /submissions (content). The DB UNIQUE constraint and INSERT ON CONFLICT DO NOTHING pattern guarantee the same submission_id is returned without creating a duplicate row or triggering a second LLM call.\n\nRun POST /submissions (content) first."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "POST /webhooks/ack",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Response has ok: true\", function () {",
+                  "  pm.expect(pm.response.json().ok).to.be.true;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              {
+                "key": "Delivery-Id",
+                "value": "test-delivery-id-001",
+                "description": "The worker always sends this header. The same UUID is reused on every retry attempt so downstream systems can deduplicate."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submission_id\": \"{{submissionId}}\",\n  \"status\": \"completed\",\n  \"extracted_json\": {\n    \"policy_number\": \"P-77821\",\n    \"claimant_name\": \"Jane Doe\",\n    \"date_of_loss\": \"2026-01-01\",\n    \"document_type\": \"report\",\n    \"issues\": [\"Missing signature on page 2\"],\n    \"confidence\": {\n      \"policy_number\": 0.92,\n      \"claimant_name\": 0.95,\n      \"date_of_loss\": 0.88,\n      \"document_type\": 0.91\n    }\n  },\n  \"error_message\": null\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/ack",
+              "host": ["{{baseUrl}}"],
+              "path": ["webhooks", "ack"]
+            },
+            "description": "Local helper endpoint that echoes back any payload sent to it. The request body mirrors the exact shape the worker POSTs to callback_url when processing completes:\n- submission_id\n- status (completed | failed)\n- extracted_json (null if failed)\n- error_message (null if completed)\n\nUseful for testing your own webhook receiver logic locally."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Error Cases",
+      "item": [
+        {
+          "name": "POST /submissions — missing Idempotency-Key (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Error code is MISSING_IDEMPOTENCY_KEY\", function () {",
+                  "  pm.expect(pm.response.json().error.code).to.equal(\"MISSING_IDEMPOTENCY_KEY\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"content\": \"This is some document content that is long enough to pass validation.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Omits the required Idempotency-Key header. Expects 400 MISSING_IDEMPOTENCY_KEY."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /submissions — content too short (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Error code is INVALID_REQUEST\", function () {",
+                  "  pm.expect(pm.response.json().error.code).to.equal(\"INVALID_REQUEST\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "req-short-content-test" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"content\": \"too short\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Content is under the 20-character minimum (CONTENT_MIN_LENGTH). Expects 400 INVALID_REQUEST with details pointing to the content field."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /submissions — both content and url (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Error is INVALID_REQUEST\", function () {",
+                  "  pm.expect(pm.response.json().error.code).to.equal(\"INVALID_REQUEST\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "req-both-fields-test" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"content\": \"Claimant Jane Doe reports loss on 2026-01-01, policy P-77821.\",\n  \"url\": \"https://example.com/document.txt\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Provides both content and url in the same request. Exactly one must be provided. Expects 400 INVALID_REQUEST."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /submissions — invalid callback_url protocol (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "req-bad-callback-test" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"submitter_id\": \"client-1\",\n  \"content\": \"Claimant Jane Doe reports loss on 2026-01-01, policy P-77821.\",\n  \"callback_url\": \"ftp://insecure.example.com/hook\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/submissions",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "callback_url uses ftp:// which is not allowed. Only http:// and https:// are accepted. Expects 400 INVALID_REQUEST."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /submissions/:id — not found (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"Error code is NOT_FOUND\", function () {",
+                  "  pm.expect(pm.response.json().error.code).to.equal(\"NOT_FOUND\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/00000000-0000-0000-0000-000000000000",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions", "00000000-0000-0000-0000-000000000000"]
+            },
+            "description": "Fetches a valid UUID that does not exist in the DB. Expects 404 NOT_FOUND."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /submissions/:id — invalid UUID (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Error code is INVALID_SUBMISSION_ID\", function () {",
+                  "  pm.expect(pm.response.json().error.code).to.equal(\"INVALID_SUBMISSION_ID\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/submissions/not-a-uuid",
+              "host": ["{{baseUrl}}"],
+              "path": ["submissions", "not-a-uuid"]
+            },
+            "description": "Passes a non-UUID string as the submission ID. The Zod schema validates UUID format. Expects 400 INVALID_SUBMISSION_ID."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

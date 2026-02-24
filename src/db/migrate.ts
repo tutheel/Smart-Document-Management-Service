@@ -41,6 +41,7 @@ export async function runMigrations(): Promise<void> {
       console.log(`Applied migration ${filename}`);
     }
   } catch (error) {
+    console.error("[migrate] error, rolling back", error);
     await client.query("ROLLBACK");
     throw error;
   } finally {

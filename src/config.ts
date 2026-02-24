@@ -5,10 +5,10 @@ dotenv.config();
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(3000),
+  PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   OPENAI_API_KEY: z.string().optional(),
-  OPENAI_MODEL: z.string().default("gpt-5-nano"),
+  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
   CONTENT_MIN_LENGTH: z.coerce.number().int().positive().default(20),
   CONTENT_MAX_LENGTH: z.coerce.number().int().positive().default(50_000),
   LLM_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),

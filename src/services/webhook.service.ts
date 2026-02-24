@@ -4,8 +4,10 @@ import { LogsRepo } from "../repos/logs.repo";
 import { WebhookRepo } from "../repos/webhook.repo";
 import { computeBackoffMs, sleep } from "../utils/backoff";
 
+// Retry on transient failures only: rate-limited (429) or server errors (5xx).
+// Client errors (4xx other than 429) are permanent; retrying won't help.
 function isRetriableStatus(status: number): boolean {
-  return status < 200 || status >= 300;
+  return status === 429 || status >= 500;
 }
 
 function toErrorMessage(error: unknown): string {
@@ -26,6 +28,7 @@ export class WebhookService {
       return;
     }
 
+    console.log(`[webhook] delivering submission=${submission.submissionId} url=${submission.callbackUrl}`);
     const delivery = await this.webhookRepo.createDelivery(
       submission.submissionId,
       submission.callbackUrl
@@ -61,6 +64,7 @@ export class WebhookService {
         lastStatus = response.status;
 
         if (response.ok) {
+          console.log(`[webhook] delivered submission=${submission.submissionId} attempt=${attempt} status=${response.status}`);
           await this.webhookRepo.markDelivered(delivery.deliveryId, attempt, response.status);
           await this.logsRepo.add(
             submission.submissionId,
@@ -72,6 +76,7 @@ export class WebhookService {
 
         const errorText = `Webhook returned status ${response.status}`;
         lastError = errorText;
+        console.warn(`[webhook] attempt=${attempt} failed submission=${submission.submissionId} status=${response.status}`);
         await this.webhookRepo.updateAttempt(
           delivery.deliveryId,
           attempt,
@@ -98,6 +103,7 @@ export class WebhookService {
         if (responseStatus !== null) {
           lastStatus = responseStatus;
         }
+        console.warn(`[webhook] attempt=${attempt} error submission=${submission.submissionId} error=${lastError}`);
         await this.webhookRepo.updateAttempt(delivery.deliveryId, attempt, responseStatus, lastError);
         await this.logsRepo.add(
           submission.submissionId,
@@ -114,6 +120,7 @@ export class WebhookService {
       }
     }
 
+    console.error(`[webhook] delivery failed submission=${submission.submissionId} after ${config.webhookMaxAttempts} attempts: ${lastError}`);
     await this.webhookRepo.markFailed(
       delivery.deliveryId,
       config.webhookMaxAttempts,

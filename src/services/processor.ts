@@ -28,6 +28,7 @@ export class Processor {
   ) {}
 
   async processSubmission(submission: SubmissionRecord): Promise<void> {
+    console.log(`[processor] starting submission=${submission.submissionId}`);
     try {
       const content = await this.loadContent(submission);
       this.ensureContentLength(content);
@@ -42,16 +43,21 @@ export class Processor {
 
       const cached = await this.cacheRepo.getByFingerprint(fingerprint);
       if (cached) {
+        console.log(`[processor] cache hit submission=${submission.submissionId}`);
         await this.logsRepo.add(submission.submissionId, "info", "cache hit");
         await this.submissionsRepo.markCompleted(submission.submissionId, cached.extractedJson);
       } else {
+        console.log(`[processor] cache miss submission=${submission.submissionId}`);
         await this.logsRepo.add(submission.submissionId, "info", "cache miss");
         const extracted = await this.extractWithRetries(submission, content);
         await this.submissionsRepo.markCompleted(submission.submissionId, extracted);
         await this.cacheRepo.upsert(fingerprint, extracted);
       }
+
+      console.log(`[processor] completed submission=${submission.submissionId}`);
     } catch (error: unknown) {
       const message = toErrorMessage(error);
+      console.error(`[processor] failed submission=${submission.submissionId} error=${message}`);
       await this.submissionsRepo.markFailed(submission.submissionId, message);
       await this.logsRepo.add(submission.submissionId, "error", `processing failed: ${message}`);
     }
@@ -73,6 +79,7 @@ export class Processor {
 
   private async loadContent(submission: SubmissionRecord): Promise<string> {
     if (submission.content) {
+      console.log(`[processor] using inline content submission=${submission.submissionId}`);
       return submission.content;
     }
 
@@ -80,6 +87,7 @@ export class Processor {
       throw new Error("Submission has neither content nor content_url");
     }
 
+    console.log(`[processor] fetching content url=${submission.contentUrl} submission=${submission.submissionId}`);
     const content = await this.fetchService.fetchText(submission.contentUrl);
     await this.logsRepo.add(submission.submissionId, "info", "fetched url content");
     return content;
@@ -137,6 +145,7 @@ export class Processor {
 
       let rawOutput: string;
       try {
+        console.log(`[processor] llm extraction attempt=${attempt} submission=${submission.submissionId}`);
         rawOutput = await this.llmProvider.generate(
           buildExtractionPrompt({
             content,
@@ -147,6 +156,7 @@ export class Processor {
         );
       } catch (error: unknown) {
         const message = `LLM request failed: ${toErrorMessage(error)}`;
+        console.warn(`[processor] llm attempt=${attempt} failed submission=${submission.submissionId} error=${message}`);
         errors.push(`attempt ${attempt}: ${message}`);
         await this.logsRepo.add(submission.submissionId, "warn", message);
         if (attempt < config.llmMaxAttempts) {

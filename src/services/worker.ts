@@ -29,6 +29,9 @@ class Worker {
   );
 
   private stopRequested = false;
+  // Track the current job so graceful shutdown can await it before exiting,
+  // preventing submissions from being stuck permanently in "processing" status.
+  private currentJobPromise: Promise<void> = Promise.resolve();
 
   async start(): Promise<void> {
     console.log("Worker started");
@@ -43,7 +46,8 @@ class Worker {
 
         await this.logsRepo.add(submission.submissionId, "info", "claimed job");
         console.log(`Claimed submission ${submission.submissionId}`);
-        await this.processor.processSubmission(submission);
+        this.currentJobPromise = this.processor.processSubmission(submission);
+        await this.currentJobPromise;
       } catch (error: unknown) {
         console.error("Worker loop error", error);
         await sleep(config.workerPollIntervalMs);
@@ -54,25 +58,27 @@ class Worker {
   stop(): void {
     this.stopRequested = true;
   }
+
+  async waitForCurrentJob(): Promise<void> {
+    await this.currentJobPromise;
+  }
 }
 
 async function main(): Promise<void> {
   await runMigrations();
 
   const worker = new Worker();
-  process.on("SIGINT", async () => {
-    console.log("SIGINT received, stopping worker");
-    worker.stop();
-    await pool.end();
-    process.exit(0);
-  });
 
-  process.on("SIGTERM", async () => {
-    console.log("SIGTERM received, stopping worker");
+  const shutdown = async (signal: string): Promise<void> => {
+    console.log(`${signal} received, stopping worker`);
     worker.stop();
+    await worker.waitForCurrentJob();
     await pool.end();
     process.exit(0);
-  });
+  };
+
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
   await worker.start();
 }
